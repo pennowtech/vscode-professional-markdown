@@ -44,26 +44,31 @@ function activate(context) {
         const mermaidPath = vscode.Uri.file(path.join(context.extensionPath, 'media', 'mermaid.min.js'));
         const mermaidUri = panel.webview.asWebviewUri(mermaidPath);
 
-        // Render and update content
-        function updateWebview() {
-            const markdownText = activeEditor.document.getText();
-            const config = vscode.workspace.getConfiguration('professionalMarkdown');
-            const theme = config.get('theme', 'modern');
-            const pageSize = config.get('pageSize', 'A4');
-            const margin = config.get('margin', 'normal');
+        // Setup in-memory state for this panel session
+        let panelState = {
+            theme: 'modern',
+            codeTheme: 'github',
+            mermaidTheme: 'default',
+            pageSize: 'A4',
+            margin: 'normal',
+            textFont: 'default',
+            textSize: 'default',
+            headingFont: 'default',
+            headingSize: 'default'
+        };
 
-            // Send base HTML skeleton
+        function reloadWebviewHtml() {
             panel.webview.html = getWebviewContent(
-                theme, 
-                pageSize, 
-                margin, 
-                stylesUri, 
-                markdownItUri, 
-                highlightUri, 
+                panelState,
+                stylesUri,
+                markdownItUri,
+                highlightUri,
                 mermaidUri
             );
+        }
 
-            // Compile markdown and send body HTML with heading outlines
+        function postHtmlUpdate() {
+            const markdownText = activeEditor.document.getText();
             try {
                 const { html, headings } = getHtmlAndHeadings(markdownText);
                 const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
@@ -77,8 +82,8 @@ function activate(context) {
             }
         }
 
-        // Run initial render
-        updateWebview();
+        // Run initial reload
+        reloadWebviewHtml();
 
         // Sync scroll from Editor to Webview (Code -> Preview)
         let isSyncingEditor = false;
@@ -98,15 +103,7 @@ function activate(context) {
                     clearTimeout(throttleTimeout);
                 }
                 throttleTimeout = setTimeout(() => {
-                    try {
-                        const { html, headings } = getHtmlAndHeadings(activeEditor.document.getText());
-                        const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
-                        panel.webview.postMessage({ 
-                            command: 'updateHtml', 
-                            html: webviewHtml,
-                            headings: headings
-                        });
-                    } catch (err) {}
+                    postHtmlUpdate();
                 }, 800);
             }
         });
@@ -114,7 +111,7 @@ function activate(context) {
         // Update when switching tabs back to this webview (visible becomes true)
         const viewStateSubscription = panel.onDidChangeViewState(e => {
             if (panel.visible) {
-                updateWebview();
+                postHtmlUpdate();
             }
         });
 
@@ -127,17 +124,20 @@ function activate(context) {
         // Handle Webview actions
         panel.webview.onDidReceiveMessage(message => {
             if (message.command === 'exportPdf') {
-                exportPdf(context.extensionPath, activeEditor.document.fileName, message.html, message.theme, message.pageSize, message.margin);
-            } else if (message.command === 'refresh') {
-                try {
-                    const { html, headings } = getHtmlAndHeadings(activeEditor.document.getText());
-                    const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
-                    panel.webview.postMessage({ 
-                        command: 'updateHtml', 
-                        html: webviewHtml,
-                        headings: headings
-                    });
-                } catch (err) {}
+                exportPdf(context.extensionPath, activeEditor.document.fileName, message.html, panelState.theme, panelState.pageSize, panelState.margin);
+            } else if (message.command === 'webviewReady') {
+                postHtmlUpdate();
+            } else if (message.command === 'updateSettings') {
+                panelState.theme = message.theme;
+                panelState.codeTheme = message.codeTheme;
+                panelState.mermaidTheme = message.mermaidTheme;
+                panelState.pageSize = message.pageSize;
+                panelState.margin = message.margin;
+                panelState.textFont = message.textFont;
+                panelState.textSize = message.textSize;
+                panelState.headingFont = message.headingFont;
+                panelState.headingSize = message.headingSize;
+                reloadWebviewHtml();
             } else if (message.command === 'revealLine') {
                 const line = message.line;
                 if (activeEditor && vscode.window.activeTextEditor === activeEditor) {
@@ -181,7 +181,7 @@ function escapeHtml(unsafe) {
          .replace(/'/g, "&#039;");
 }
 
-function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, highlightUri, mermaidUri) {
+function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermaidUri) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -192,8 +192,12 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
     <script src="${markdownItUri}"></script>
     <script src="${highlightUri}"></script>
     <script src="${mermaidUri}"></script>
+    <script>
+        // Injected State from Extension Host
+        window.INITIAL_STATE = ${JSON.stringify(state)};
+    </script>
 </head>
-<body class="theme-${theme} margin-${margin} code-theme-github">
+<body class="theme-modern margin-normal code-theme-github">
     
     <!-- Collapsible Outlines Drawer (ToC Sidebar) -->
     <div class="toc-sidebar" id="tocSidebar">
@@ -217,11 +221,11 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
             <div class="control-row">
                 <label for="themeSelect">Doc Theme</label>
                 <select id="themeSelect">
-                    <option value="modern" ${theme === 'modern' ? 'selected' : ''}>Modern</option>
-                    <option value="editorial" ${theme === 'editorial' ? 'selected' : ''}>Editorial</option>
-                    <option value="minimal" ${theme === 'minimal' ? 'selected' : ''}>Minimal</option>
-                    <option value="midnight" ${theme === 'midnight' ? 'selected' : ''}>Midnight</option>
-                    <option value="vue" ${theme === 'vue' ? 'selected' : ''}>Vue.js</option>
+                    <option value="modern">Modern</option>
+                    <option value="editorial">Editorial</option>
+                    <option value="minimal">Minimal</option>
+                    <option value="midnight">Midnight</option>
+                    <option value="vue">Vue.js</option>
                 </select>
             </div>
             <div class="control-row">
@@ -239,24 +243,24 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
                     <option value="default">Default</option>
                     <option value="neutral">Neutral</option>
                     <option value="forest">Forest</option>
-                    <option value="dark" ${theme === 'midnight' ? 'selected' : ''}>Dark</option>
-                    <option value="vue" ${theme === 'vue' ? 'selected' : ''}>Vue.js</option>
+                    <option value="dark">Dark</option>
+                    <option value="vue">Vue.js</option>
                 </select>
             </div>
             <div class="control-row">
                 <label for="pageSizeSelect">Paper</label>
                 <select id="pageSizeSelect">
-                    <option value="A4" ${pageSize === 'A4' ? 'selected' : ''}>A4</option>
-                    <option value="Letter" ${pageSize === 'Letter' ? 'selected' : ''}>Letter</option>
-                    <option value="Legal" ${pageSize === 'Legal' ? 'selected' : ''}>Legal</option>
+                    <option value="A4">A4</option>
+                    <option value="Letter">Letter</option>
+                    <option value="Legal">Legal</option>
                 </select>
             </div>
             <div class="control-row">
                 <label for="marginSelect">Margins</label>
                 <select id="marginSelect">
-                    <option value="compact" ${margin === 'compact' ? 'selected' : ''}>Compact</option>
-                    <option value="normal" ${margin === 'normal' ? 'selected' : ''}>Normal</option>
-                    <option value="generous" ${margin === 'generous' ? 'selected' : ''}>Generous</option>
+                    <option value="compact">Compact</option>
+                    <option value="normal">Normal</option>
+                    <option value="generous">Generous</option>
                 </select>
             </div>
             <div class="control-row">
@@ -315,9 +319,11 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
             <div id="content"></div>
         </section>
     </main>
-
     <script>
         const vscode = acquireVsCodeApi();
+
+        // Signal host that webview is ready to receive content
+        vscode.postMessage({ command: 'webviewReady' });
 
         // Expand/Collapse control panel
         const controlPanel = document.getElementById('controlPanel');
@@ -351,26 +357,25 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
         const headingFontSelect = document.getElementById('headingFontSelect');
         const headingSizeSelect = document.getElementById('headingSizeSelect');
 
+        // Apply settings from INITIAL_STATE on load
+        if (window.INITIAL_STATE) {
+            themeSelect.value = window.INITIAL_STATE.theme || 'modern';
+            codeThemeSelect.value = window.INITIAL_STATE.codeTheme || 'github';
+            mermaidThemeSelect.value = window.INITIAL_STATE.mermaidTheme || 'default';
+            pageSizeSelect.value = window.INITIAL_STATE.pageSize || 'A4';
+            marginSelect.value = window.INITIAL_STATE.margin || 'normal';
+            textFontSelect.value = window.INITIAL_STATE.textFont || 'default';
+            textSizeSelect.value = window.INITIAL_STATE.textSize || 'default';
+            headingFontSelect.value = window.INITIAL_STATE.headingFont || 'default';
+            headingSizeSelect.value = window.INITIAL_STATE.headingSize || 'default';
+        }
+
         let lastTheme = themeSelect.value;
 
         function updateClasses() {
             const theme = themeSelect.value;
             const codeTheme = codeThemeSelect.value;
             const margin = marginSelect.value;
-            let mermaidTheme = mermaidThemeSelect.value;
-
-            // Auto-align mermaid theme only when the document theme itself is changed
-            if (theme !== lastTheme) {
-                if (theme === 'midnight') {
-                    mermaidTheme = 'dark';
-                } else if (theme === 'vue') {
-                    mermaidTheme = 'vue';
-                } else {
-                    mermaidTheme = 'default';
-                }
-                mermaidThemeSelect.value = mermaidTheme;
-                lastTheme = theme;
-            }
 
             document.body.className = 'theme-' + theme + ' margin-' + margin + ' code-theme-' + codeTheme;
             
@@ -403,22 +408,57 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
             } else {
                 document.body.style.setProperty('--heading-scale-override', headingSize);
             }
-
-            // Re-init and re-render mermaid with corresponding palette via refresh
-            if (window.mermaid) {
-                vscode.postMessage({ command: 'refresh' });
-            }
         }
 
-        themeSelect.addEventListener('change', updateClasses);
-        codeThemeSelect.addEventListener('change', updateClasses);
-        mermaidThemeSelect.addEventListener('change', updateClasses);
-        pageSizeSelect.addEventListener('change', updateClasses);
-        marginSelect.addEventListener('change', updateClasses);
-        textFontSelect.addEventListener('change', updateClasses);
-        textSizeSelect.addEventListener('change', updateClasses);
-        headingFontSelect.addEventListener('change', updateClasses);
-        headingSizeSelect.addEventListener('change', updateClasses);
+        // Run local styling mapping on load
+        updateClasses();
+
+        // Restore scroll position on load
+        const prevState = vscode.getState();
+        if (prevState && typeof prevState.scrollTop === 'number') {
+            window.scrollTo(0, prevState.scrollTop);
+        }
+
+        function handleSettingChange() {
+            // Auto-align mermaid theme with midnight/vue if document theme dropdown changes
+            const theme = themeSelect.value;
+            let mermaidTheme = mermaidThemeSelect.value;
+            if (theme !== lastTheme) {
+                if (theme === 'midnight') {
+                    mermaidTheme = 'dark';
+                } else if (theme === 'vue') {
+                    mermaidTheme = 'vue';
+                } else {
+                    mermaidTheme = 'default';
+                }
+                mermaidThemeSelect.value = mermaidTheme;
+                lastTheme = theme;
+            }
+
+            // Post settings change to extension host to trigger full clean webview reload
+            vscode.postMessage({
+                command: 'updateSettings',
+                theme: themeSelect.value,
+                codeTheme: codeThemeSelect.value,
+                mermaidTheme: mermaidThemeSelect.value,
+                pageSize: pageSizeSelect.value,
+                margin: marginSelect.value,
+                textFont: textFontSelect.value,
+                textSize: textSizeSelect.value,
+                headingFont: headingFontSelect.value,
+                headingSize: headingSizeSelect.value
+            });
+        }
+
+        themeSelect.addEventListener('change', handleSettingChange);
+        codeThemeSelect.addEventListener('change', handleSettingChange);
+        mermaidThemeSelect.addEventListener('change', handleSettingChange);
+        pageSizeSelect.addEventListener('change', handleSettingChange);
+        marginSelect.addEventListener('change', handleSettingChange);
+        textFontSelect.addEventListener('change', handleSettingChange);
+        textSizeSelect.addEventListener('change', handleSettingChange);
+        headingFontSelect.addEventListener('change', handleSettingChange);
+        headingSizeSelect.addEventListener('change', handleSettingChange);
 
         // Receive content from Extension Host
         window.addEventListener('message', event => {
@@ -555,6 +595,9 @@ function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, hi
         let scrollTimeout;
 
         window.addEventListener('scroll', () => {
+            // Save state for scroll-restoring on theme change reloads
+            vscode.setState({ scrollTop: window.scrollY });
+
             if (isSyncingScroll) return;
             clearTimeout(scrollTimeout);
             scrollTimeout = setTimeout(() => {
