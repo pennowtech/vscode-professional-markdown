@@ -1,0 +1,90 @@
+{
+  "name": "markdown-professional-preview-and-pdf",
+  "displayName": "Markdown Professional Preview & PDF",
+  "description": "Finally, a markdown preview that actually looks professional. Elevate your documents with gorgeous themes, transparent diagrams, and pixel-perfect PDF exports.",
+  "version": "1.1.0",
+  "icon": "media/icon.png",
+  "publisher": "penowtech",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/penowtech/vscode-professional-markdown.git"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization",
+    "Formatters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "professionalMarkdown.openPreview",
+        "title": "Professional Markdown: Open Preview",
+        "icon": "$(preview)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "professionalMarkdown.openPreview",
+          "when": "editorLangId == markdown",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "professionalMarkdown.openPreview",
+          "when": "editorLangId == markdown",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Professional Markdown & PDF",
+      "properties": {
+        "professionalMarkdown.theme": {
+          "type": "string",
+          "enum": [
+            "modern",
+            "editorial",
+            "minimal",
+            "midnight"
+          ],
+          "default": "modern",
+          "description": "Default preview and export theme."
+        },
+        "professionalMarkdown.pageSize": {
+          "type": "string",
+          "enum": [
+            "A4",
+            "Letter",
+            "Legal"
+          ],
+          "default": "A4",
+          "description": "PDF Paper Size."
+        },
+        "professionalMarkdown.margin": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "normal",
+            "generous"
+          ],
+          "default": "normal",
+          "description": "PDF Margin Size."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "highlight.js": "^11.9.0",
+    "markdown-it": "^14.1.0"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.9.2"
+  }
+}

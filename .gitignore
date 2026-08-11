@@ -1,0 +1,7 @@
+node_modules/
+*.vsix
+.DS_Store
+~temp_export_*.html
+out/
+.vscode-test/
+.gemini/

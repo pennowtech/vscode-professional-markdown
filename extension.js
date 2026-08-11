@@ -1,0 +1,827 @@
+const vscode = require('vscode');
+const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
+const { exec } = require('child_process');
+
+function activate(context) {
+    let disposable = vscode.commands.registerCommand('professionalMarkdown.openPreview', () => {
+        const activeEditor = vscode.window.activeTextEditor;
+        if (!activeEditor || activeEditor.document.languageId !== 'markdown') {
+            vscode.window.showErrorMessage('Active document is not a Markdown file.');
+            return;
+        }
+
+        const fileDir = path.dirname(activeEditor.document.fileName);
+        const normalizedFileDir = normalizeDriveLetter(fileDir);
+
+        const panel = vscode.window.createWebviewPanel(
+            'professionalMarkdownPreview',
+            `Preview: ${path.basename(activeEditor.document.fileName)}`,
+            vscode.ViewColumn.Two,
+            {
+                enableScripts: true,
+                retainContextWhenHidden: true, // Crucial: Keeps state in memory when switching tabs
+                localResourceRoots: [
+                    vscode.Uri.file(path.join(context.extensionPath, 'media')),
+                    vscode.Uri.file(normalizedFileDir),
+                    vscode.Uri.file(path.dirname(normalizedFileDir)),
+                    vscode.Uri.file(path.dirname(path.dirname(normalizedFileDir)))
+                ]
+            }
+        );
+
+        // Load dependencies via Webview URIs
+        const stylesPath = vscode.Uri.file(path.join(context.extensionPath, 'media', 'styles.css'));
+        const stylesUri = panel.webview.asWebviewUri(stylesPath);
+
+        const markdownItPath = vscode.Uri.file(path.join(context.extensionPath, 'media', 'markdown-it.min.js'));
+        const markdownItUri = panel.webview.asWebviewUri(markdownItPath);
+
+        const highlightPath = vscode.Uri.file(path.join(context.extensionPath, 'media', 'highlight.min.js'));
+        const highlightUri = panel.webview.asWebviewUri(highlightPath);
+
+        const mermaidPath = vscode.Uri.file(path.join(context.extensionPath, 'media', 'mermaid.min.js'));
+        const mermaidUri = panel.webview.asWebviewUri(mermaidPath);
+
+        // Render and update content
+        function updateWebview() {
+            const markdownText = activeEditor.document.getText();
+            const config = vscode.workspace.getConfiguration('professionalMarkdown');
+            const theme = config.get('theme', 'modern');
+            const pageSize = config.get('pageSize', 'A4');
+            const margin = config.get('margin', 'normal');
+
+            // Send base HTML skeleton
+            panel.webview.html = getWebviewContent(
+                theme, 
+                pageSize, 
+                margin, 
+                stylesUri, 
+                markdownItUri, 
+                highlightUri, 
+                mermaidUri
+            );
+
+            // Compile markdown and send body HTML with heading outlines
+            try {
+                const { html, headings } = getHtmlAndHeadings(markdownText);
+                const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
+                panel.webview.postMessage({ 
+                    command: 'updateHtml', 
+                    html: webviewHtml,
+                    headings: headings
+                });
+            } catch (err) {
+                vscode.window.showErrorMessage("Error rendering markdown: " + err.message);
+            }
+        }
+
+        // Run initial render
+        updateWebview();
+
+        // Sync scroll from Editor to Webview (Code -> Preview)
+        let isSyncingEditor = false;
+        const visibleRangeSubscription = vscode.window.onDidChangeTextEditorVisibleRanges(event => {
+            if (isSyncingEditor) return;
+            if (event.textEditor === activeEditor && panel.visible) {
+                const line = event.visibleRanges[0].start.line;
+                panel.webview.postMessage({ command: 'scrollToLine', line: line });
+            }
+        });
+
+        // Update when text document changes (debounced by 800ms to keep typing lag-free)
+        let throttleTimeout = null;
+        const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument(e => {
+            if (e.document === activeEditor.document) {
+                if (throttleTimeout) {
+                    clearTimeout(throttleTimeout);
+                }
+                throttleTimeout = setTimeout(() => {
+                    try {
+                        const { html, headings } = getHtmlAndHeadings(activeEditor.document.getText());
+                        const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
+                        panel.webview.postMessage({ 
+                            command: 'updateHtml', 
+                            html: webviewHtml,
+                            headings: headings
+                        });
+                    } catch (err) {}
+                }, 800);
+            }
+        });
+
+        // Update when switching tabs back to this webview (visible becomes true)
+        const viewStateSubscription = panel.onDidChangeViewState(e => {
+            if (panel.visible) {
+                updateWebview();
+            }
+        });
+
+        panel.onDidDispose(() => {
+            changeDocumentSubscription.dispose();
+            viewStateSubscription.dispose();
+            visibleRangeSubscription.dispose();
+        });
+
+        // Handle Webview actions
+        panel.webview.onDidReceiveMessage(message => {
+            if (message.command === 'exportPdf') {
+                exportPdf(context.extensionPath, activeEditor.document.fileName, message.html, message.theme, message.pageSize, message.margin);
+            } else if (message.command === 'refresh') {
+                try {
+                    const { html, headings } = getHtmlAndHeadings(activeEditor.document.getText());
+                    const webviewHtml = resolveImageUris(html, activeEditor.document.fileName, panel.webview);
+                    panel.webview.postMessage({ 
+                        command: 'updateHtml', 
+                        html: webviewHtml,
+                        headings: headings
+                    });
+                } catch (err) {}
+            } else if (message.command === 'revealLine') {
+                const line = message.line;
+                if (activeEditor && vscode.window.activeTextEditor === activeEditor) {
+                    const range = new vscode.Range(line, 0, line, 0);
+                    isSyncingEditor = true;
+                    activeEditor.revealRange(range, vscode.TextEditorRevealType.AtTop);
+                    setTimeout(() => { isSyncingEditor = false; }, 150);
+                }
+            }
+        });
+    });
+
+    context.subscriptions.push(disposable);
+}
+
+// Transparent PlantUML rendering via Kroki (uses deflateSync wrapper)
+function getKrokiUrl(engine, code) {
+    let formattedCode = code.trim();
+    if (engine === 'plantuml') {
+        if (!formattedCode.includes('@startuml')) {
+            formattedCode = `@startuml\nskinparam backgroundcolor transparent\n${formattedCode}\n@enduml`;
+        } else {
+            formattedCode = formattedCode.replace('@startuml', '@startuml\nskinparam backgroundcolor transparent');
+        }
+    }
+    // Kroki standard deflated zip (uses zlib.deflateSync with headers)
+    const compressed = zlib.deflateSync(Buffer.from(formattedCode, 'utf8'));
+    const base64 = compressed.toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    return `https://kroki.io/${engine}/svg/${base64}`;
+}
+
+function escapeHtml(unsafe) {
+    return unsafe
+         .replace(/&/g, "&amp;")
+         .replace(/</g, "&lt;")
+         .replace(/>/g, "&gt;")
+         .replace(/"/g, "&quot;")
+         .replace(/'/g, "&#039;");
+}
+
+function getWebviewContent(theme, pageSize, margin, stylesUri, markdownItUri, highlightUri, mermaidUri) {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Markdown Preview</title>
+    <link rel="stylesheet" href="${stylesUri}">
+    <script src="${markdownItUri}"></script>
+    <script src="${highlightUri}"></script>
+    <script src="${mermaidUri}"></script>
+</head>
+<body class="theme-${theme} margin-${margin} code-theme-github">
+    
+    <!-- Collapsible Outlines Drawer (ToC Sidebar) -->
+    <div class="toc-sidebar" id="tocSidebar">
+        <div class="toc-sidebar-header">
+            <h3>Outlines</h3>
+            <button id="closeSidebarBtn">&times;</button>
+        </div>
+        <div class="toc-sidebar-content" id="tocSidebarContent">
+            <!-- Sidebar ToC List loaded dynamically -->
+        </div>
+    </div>
+
+    <!-- Floating Glassmorphism Controls Dashboard -->
+    <div class="control-panel-container" id="controlPanel">
+        <button class="panel-toggle-btn" id="panelToggleBtn" title="Document controls and settings">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.47,5.34 14.86,5.08L14.48,2.42C14.44,2.18 14.24,2 14,2H10C9.76,2 9.56,2.18 9.52,2.42L9.14,5.08C8.53,5.34 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,11.67 4.53,11.34 4.57,11L2.46,9.37C2.27,9.22 2.21,8.95 2.34,8.73L4.34,5.27C4.46,5.05 4.73,4.96 4.46,5.05L7.44,6.05C7.96,5.66 8.53,5.34 9.14,5.08L9.52,2.42C9.56,2.18 9.76,2 10,2H14C14.24,2 14.44,2.18 14.48,2.42Z"/></svg>
+            <span>Settings & Setup</span>
+        </button>
+        <div class="panel-content">
+            <h3>Preview Options</h3>
+            <div class="control-row">
+                <label for="themeSelect">Doc Theme</label>
+                <select id="themeSelect">
+                    <option value="modern" ${theme === 'modern' ? 'selected' : ''}>Modern</option>
+                    <option value="editorial" ${theme === 'editorial' ? 'selected' : ''}>Editorial</option>
+                    <option value="minimal" ${theme === 'minimal' ? 'selected' : ''}>Minimal</option>
+                    <option value="midnight" ${theme === 'midnight' ? 'selected' : ''}>Midnight</option>
+                    <option value="vue" ${theme === 'vue' ? 'selected' : ''}>Vue.js</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="codeThemeSelect">Code Theme</label>
+                <select id="codeThemeSelect">
+                    <option value="github">Github Light</option>
+                    <option value="vs2015">VS Dark</option>
+                    <option value="monokai">Monokai</option>
+                    <option value="dracula">Dracula</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="mermaidThemeSelect">Mermaid Theme</label>
+                <select id="mermaidThemeSelect">
+                    <option value="default">Default</option>
+                    <option value="neutral">Neutral</option>
+                    <option value="forest">Forest</option>
+                    <option value="dark" ${theme === 'midnight' ? 'selected' : ''}>Dark</option>
+                    <option value="vue" ${theme === 'vue' ? 'selected' : ''}>Vue.js</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="pageSizeSelect">Paper</label>
+                <select id="pageSizeSelect">
+                    <option value="A4" ${pageSize === 'A4' ? 'selected' : ''}>A4</option>
+                    <option value="Letter" ${pageSize === 'Letter' ? 'selected' : ''}>Letter</option>
+                    <option value="Legal" ${pageSize === 'Legal' ? 'selected' : ''}>Legal</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="marginSelect">Margins</label>
+                <select id="marginSelect">
+                    <option value="compact" ${margin === 'compact' ? 'selected' : ''}>Compact</option>
+                    <option value="normal" ${margin === 'normal' ? 'selected' : ''}>Normal</option>
+                    <option value="generous" ${margin === 'generous' ? 'selected' : ''}>Generous</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="textFontSelect">Text Font</label>
+                <select id="textFontSelect">
+                    <option value="default">Default</option>
+                    <option value="Inter">Inter</option>
+                    <option value="Segoe UI">Segoe UI</option>
+                    <option value="Georgia">Georgia</option>
+                    <option value="Arial">Arial</option>
+                    <option value="monospace">Monospace</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="textSizeSelect">Text Size</label>
+                <select id="textSizeSelect">
+                    <option value="default">Default</option>
+                    <option value="13px">13px</option>
+                    <option value="14px">14px</option>
+                    <option value="15px">15px</option>
+                    <option value="16px">16px</option>
+                    <option value="17px">17px</option>
+                    <option value="18px">18px</option>
+                    <option value="20px">20px</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="headingFontSelect">Heading Font</label>
+                <select id="headingFontSelect">
+                    <option value="default">Default</option>
+                    <option value="Inter">Inter</option>
+                    <option value="Segoe UI">Segoe UI</option>
+                    <option value="Georgia">Georgia</option>
+                    <option value="Arial">Arial</option>
+                    <option value="monospace">Monospace</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label for="headingSizeSelect">Heading Size</label>
+                <select id="headingSizeSelect">
+                    <option value="default">Default</option>
+                    <option value="0.85">Compact</option>
+                    <option value="1">Normal</option>
+                    <option value="1.15">Large</option>
+                    <option value="1.3">Huge</option>
+                </select>
+            </div>
+            <button id="toggleSidebarBtn" class="secondary-btn">Toggle Outlines</button>
+            <button id="exportBtn">Export PDF</button>
+        </div>
+    </div>
+    
+    <!-- Render Container -->
+    <main class="document-pages">
+        <section class="page page-portrait" id="preview-page">
+            <div id="content"></div>
+        </section>
+    </main>
+
+    <script>
+        const vscode = acquireVsCodeApi();
+
+        // Expand/Collapse control panel
+        const controlPanel = document.getElementById('controlPanel');
+        const panelToggleBtn = document.getElementById('panelToggleBtn');
+        panelToggleBtn.addEventListener('click', () => {
+            controlPanel.classList.toggle('expanded');
+        });
+
+        // Sidebar Toggle
+        const tocSidebar = document.getElementById('tocSidebar');
+        const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
+        const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+
+        toggleSidebarBtn.addEventListener('click', () => {
+            tocSidebar.classList.toggle('expanded');
+            controlPanel.classList.remove('expanded'); // Auto collapse controls when sidebar opens
+        });
+
+        closeSidebarBtn.addEventListener('click', () => {
+            tocSidebar.classList.remove('expanded');
+        });
+
+        // Dynamic classes updating
+        const themeSelect = document.getElementById('themeSelect');
+        const codeThemeSelect = document.getElementById('codeThemeSelect');
+        const mermaidThemeSelect = document.getElementById('mermaidThemeSelect');
+        const pageSizeSelect = document.getElementById('pageSizeSelect');
+        const marginSelect = document.getElementById('marginSelect');
+        const textFontSelect = document.getElementById('textFontSelect');
+        const textSizeSelect = document.getElementById('textSizeSelect');
+        const headingFontSelect = document.getElementById('headingFontSelect');
+        const headingSizeSelect = document.getElementById('headingSizeSelect');
+
+        let lastTheme = themeSelect.value;
+
+        function updateClasses() {
+            const theme = themeSelect.value;
+            const codeTheme = codeThemeSelect.value;
+            const margin = marginSelect.value;
+            let mermaidTheme = mermaidThemeSelect.value;
+
+            // Auto-align mermaid theme only when the document theme itself is changed
+            if (theme !== lastTheme) {
+                if (theme === 'midnight') {
+                    mermaidTheme = 'dark';
+                } else if (theme === 'vue') {
+                    mermaidTheme = 'vue';
+                } else {
+                    mermaidTheme = 'default';
+                }
+                mermaidThemeSelect.value = mermaidTheme;
+                lastTheme = theme;
+            }
+
+            document.body.className = 'theme-' + theme + ' margin-' + margin + ' code-theme-' + codeTheme;
+            
+            // Set font overrides
+            const textFont = textFontSelect.value;
+            const textSize = textSizeSelect.value;
+            const headingFont = headingFontSelect.value;
+            const headingSize = headingSizeSelect.value;
+
+            if (textFont === 'default') {
+                document.body.style.removeProperty('--body-font-override');
+            } else {
+                document.body.style.setProperty('--body-font-override', textFont);
+            }
+
+            if (textSize === 'default') {
+                document.body.style.removeProperty('--body-size-override');
+            } else {
+                document.body.style.setProperty('--body-size-override', textSize);
+            }
+
+            if (headingFont === 'default') {
+                document.body.style.removeProperty('--heading-font-override');
+            } else {
+                document.body.style.setProperty('--heading-font-override', headingFont);
+            }
+
+            if (headingSize === 'default') {
+                document.body.style.removeProperty('--heading-scale-override');
+            } else {
+                document.body.style.setProperty('--heading-scale-override', headingSize);
+            }
+
+            // Re-init and re-render mermaid with corresponding palette via refresh
+            if (window.mermaid) {
+                vscode.postMessage({ command: 'refresh' });
+            }
+        }
+
+        themeSelect.addEventListener('change', updateClasses);
+        codeThemeSelect.addEventListener('change', updateClasses);
+        mermaidThemeSelect.addEventListener('change', updateClasses);
+        pageSizeSelect.addEventListener('change', updateClasses);
+        marginSelect.addEventListener('change', updateClasses);
+        textFontSelect.addEventListener('change', updateClasses);
+        textSizeSelect.addEventListener('change', updateClasses);
+        headingFontSelect.addEventListener('change', updateClasses);
+        headingSizeSelect.addEventListener('change', updateClasses);
+
+        // Receive content from Extension Host
+        window.addEventListener('message', event => {
+            const message = event.data;
+            if (message.command === 'updateHtml') {
+                document.getElementById('content').innerHTML = message.html;
+                
+                // Build Sidebar outline ToC
+                buildSidebarOutlines(message.headings);
+
+                // Initialize Mermaid
+                if (window.mermaid) {
+                    const mermaidTheme = document.getElementById('mermaidThemeSelect').value;
+                    const hasAnyInline = Array.from(document.querySelectorAll('.mermaid')).some(el => {
+                        const src = el.getAttribute('data-source') || el.innerText;
+                        return /%%\s*\{\s*init\s*:/i.test(src);
+                    });
+
+                    let initConfig = {
+                        startOnLoad: false,
+                        theme: mermaidTheme,
+                        themeVariables: {
+                            background: 'transparent'
+                        }
+                    };
+
+                    if (!hasAnyInline && mermaidTheme === 'vue') {
+                        initConfig.theme = 'base';
+                        initConfig.themeVariables = {
+                            background: 'transparent',
+                            primaryColor: '#42b883',
+                            primaryTextColor: '#ffffff',
+                            primaryBorderColor: '#35495e',
+                            lineColor: '#42b883',
+                            secondaryColor: '#35495e',
+                            tertiaryColor: '#f6f8fa',
+                            mainBkg: '#f6f8fa',
+                            actorBkg: '#42b883',
+                            actorTextColor: '#ffffff',
+                            actorBorderColor: '#35495e',
+                            actorLineColor: '#42b883',
+                            signalColor: '#35495e',
+                            signalLineColor: '#42b883',
+                            signalTextColor: '#35495e',
+                            labelBoxBkgColor: '#f6f8fa',
+                            labelBoxBorderColor: '#42b883',
+                            labelTextColor: '#35495e',
+                            loopLimitColor: '#42b883',
+                            textColor: '#35495e'
+                        };
+                    } else if (hasAnyInline) {
+                        // Reset global config variables to avoid polluting diagrams with inline configs
+                        initConfig.theme = 'default';
+                        initConfig.themeVariables = {};
+                    }
+
+                    window.mermaid.initialize(initConfig);
+                    window.mermaid.init(undefined, document.querySelectorAll('.mermaid'));
+                }
+            } else if (message.command === 'scrollToLine') {
+                const line = message.line;
+                let closestEl = null;
+                let closestDiff = Infinity;
+                document.querySelectorAll('[data-line]').forEach(el => {
+                    const elLine = parseInt(el.getAttribute('data-line'), 10);
+                    const diff = Math.abs(elLine - line);
+                    if (diff < closestDiff) {
+                        closestDiff = diff;
+                        closestEl = el;
+                    }
+                });
+
+                if (closestEl) {
+                    isSyncingScroll = true;
+                    closestEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+                    setTimeout(() => { isSyncingScroll = false; }, 150);
+                }
+            }
+        });
+
+        function buildSidebarOutlines(headings) {
+            const container = document.getElementById('tocSidebarContent');
+            if (!headings || headings.length === 0) {
+                container.innerHTML = '<p style="font-size:12px;opacity:0.6;padding:16px;">No outlines found.</p>';
+                return;
+            }
+
+            let html = '<ul class="toc-sidebar-list">';
+            for (const h of headings) {
+                html += '<li><a href="#' + h.id + '" class="toc-sidebar-link level-' + h.level + '">' + h.text + '</a></li>';
+            }
+            html += '</ul>';
+            container.innerHTML = html;
+
+            // Heading smooth-scroll listener
+            container.querySelectorAll('.toc-sidebar-link').forEach(link => {
+                link.addEventListener('click', e => {
+                    e.preventDefault();
+                    const targetId = link.getAttribute('href').substring(1);
+                    const el = document.getElementById(targetId);
+                    if (el) {
+                        el.scrollIntoView({ behavior: 'smooth' });
+                    }
+                });
+            });
+        }
+
+        // Scroll listener for inline document ToC links
+        document.getElementById('content').addEventListener('click', e => {
+            if (e.target.classList.contains('toc-link') || e.target.closest('.toc-link')) {
+                e.preventDefault();
+                const link = e.target.classList.contains('toc-link') ? e.target : e.target.closest('.toc-link');
+                const targetId = link.getAttribute('href').substring(1);
+                const el = document.getElementById(targetId);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth' });
+                }
+            }
+        });
+
+        // Export PDF
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            vscode.postMessage({
+                command: 'exportPdf',
+                html: document.documentElement.outerHTML,
+                theme: themeSelect.value,
+                pageSize: pageSizeSelect.value,
+                margin: marginSelect.value
+            });
+        });
+
+        // Bidirectional sync scroll back to VS Code text editor
+        let isSyncingScroll = false;
+        let scrollTimeout;
+
+        window.addEventListener('scroll', () => {
+            if (isSyncingScroll) return;
+            clearTimeout(scrollTimeout);
+            scrollTimeout = setTimeout(() => {
+                const elements = document.querySelectorAll('[data-line]');
+                let topEl = null;
+                let minDistance = Infinity;
+
+                elements.forEach(el => {
+                    const rect = el.getBoundingClientRect();
+                    const distance = Math.abs(rect.top - 80);
+                    if (rect.top <= window.innerHeight && rect.bottom >= 0 && distance < minDistance) {
+                        minDistance = distance;
+                        topEl = el;
+                    }
+                });
+
+                if (topEl) {
+                    const line = parseInt(topEl.getAttribute('data-line'), 10);
+                    vscode.postMessage({ command: 'revealLine', line: line });
+                }
+            }, 100);
+        });
+    </script>
+</body>
+</html>`;
+}
+
+function normalizeDriveLetter(pathStr) {
+    if (pathStr && pathStr.length > 1 && pathStr[1] === ':') {
+        return pathStr[0].toUpperCase() + pathStr.substring(1);
+    }
+    return pathStr;
+}
+
+function resolveImageUris(html, markdownFilePath, webview) {
+    if (!markdownFilePath || !webview) return html;
+    const baseDir = normalizeDriveLetter(path.dirname(markdownFilePath));
+
+    // Resolves both markdown images and raw HTML image tags (handles spacing and optional quotes)
+    return html.replace(/(<img\b[^>]*\bsrc\s*=\s*["']?)([^"'\s>]+)(["']?)/gi, (match, prefix, imgPath, suffix) => {
+        if (imgPath.startsWith('http://') || imgPath.startsWith('https://') || imgPath.startsWith('data:')) {
+            return match;
+        }
+        try {
+            const absolutePath = normalizeDriveLetter(path.resolve(baseDir, imgPath));
+            const webviewUri = webview.asWebviewUri(vscode.Uri.file(absolutePath)).toString();
+            return prefix + webviewUri + suffix;
+        } catch (e) {
+            return match;
+        }
+    });
+}
+
+function exportPdf(extensionPath, markdownFilePath, htmlContent, theme, pageSize, margin) {
+    vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification,
+        title: "Exporting PDF...",
+        cancellable: false
+    }, async (progress) => {
+        const tempHtmlFile = path.join(path.dirname(markdownFilePath), `~temp_export_${Date.now()}.html`);
+        const pdfFilePath = markdownFilePath.replace(/\.md$/i, '.pdf');
+
+        // Inline CSS and strip script tags
+        let processedHtml = htmlContent;
+        try {
+            const stylesPath = path.join(extensionPath, 'media', 'styles.css');
+            const cssContent = fs.readFileSync(stylesPath, 'utf8');
+            processedHtml = htmlContent.replace(/<link\s+rel="stylesheet"\s+href="[^"]+">/gi, `<style>${cssContent}</style>`);
+        } catch (e) {
+            vscode.window.showWarningMessage(`Could not inline CSS: ${e.message}`);
+        }
+        processedHtml = processedHtml.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+
+        // Replace Webview URIs back to file:// URIs for Edge to read local images
+        processedHtml = processedHtml.replace(/https:\/\/file%2B\.vscode-resource\.vscode-cdn\.net\/([^"' >]+)/gi, (match, pathPart) => {
+            return 'file:///' + decodeURIComponent(pathPart);
+        });
+        processedHtml = processedHtml.replace(/vscode-resource:\/\/file\/\/\/([^"' >]+)/gi, (match, pathPart) => {
+            return 'file:///' + decodeURIComponent(pathPart);
+        });
+        processedHtml = processedHtml.replace(/vscode-resource:\/\/([^"' >]+)/gi, (match, pathPart) => {
+            return 'file:///' + decodeURIComponent(pathPart);
+        });
+
+        // Write the processed HTML source
+        fs.writeFileSync(tempHtmlFile, processedHtml, 'utf8');
+
+        // Locate Edge / Chrome / Chromium cross-platform
+        const browserPath = findChromiumBrowser();
+
+        // Print to PDF CLI arguments (strips filenames, URLs and headers/footers)
+        const cmd = `${browserPath} --headless --disable-gpu --no-header-footer --print-to-pdf="${pdfFilePath}" "${tempHtmlFile}"`;
+
+        return new Promise((resolve) => {
+            exec(cmd, (err, stdout, stderr) => {
+                // Cleanup temp file
+                try {
+                    fs.unlinkSync(tempHtmlFile);
+                } catch (_) {}
+
+                if (err) {
+                    vscode.window.showErrorMessage(`Failed to export PDF: ${err.message}`);
+                } else {
+                    vscode.window.showInformationMessage(`Successfully exported PDF to ${pdfFilePath}`);
+                    
+                    // Open the file after export
+                    const openCmd = `start "" "${pdfFilePath}"`;
+                    exec(openCmd);
+                }
+                resolve();
+            });
+        });
+    });
+}
+
+// Node.js Markdown parsing core
+let mdParser = null;
+function getHtmlAndHeadings(markdownText) {
+    if (!mdParser) {
+        const markdownit = require('markdown-it');
+        const hljs = require('highlight.js');
+        
+        mdParser = markdownit({
+            html: true,
+            linkify: true,
+            highlight: function (str, lang) {
+                if (lang && hljs) {
+                    try {
+                        return hljs.highlight(str, { language: lang }).value;
+                    } catch (__) {}
+                }
+                return '';
+            }
+        });
+
+        // Custom plugin to inject source line numbers (data-line) into block elements
+        mdParser.core.ruler.push('source_lines', function (state) {
+            state.tokens.forEach(token => {
+                if (token.map && token.nesting >= 0) {
+                    const line = token.map[0];
+                    let attrs = token.attrs || [];
+                    attrs.push(['data-line', line.toString()]);
+                    token.attrs = attrs;
+                }
+            });
+            return true;
+        });
+
+        // Override diagram blocks
+        const defaultFence = mdParser.renderer.rules.fence;
+        mdParser.renderer.rules.fence = function (tokens, idx, options, env, self) {
+            const token = tokens[idx];
+            const lang = token.info ? token.info.trim().toLowerCase() : '';
+            const code = token.content;
+
+            if (lang === 'plantuml') {
+                const url = getKrokiUrl('plantuml', code);
+                return `<div class="plantuml"><img src="${url}" alt="PlantUML Diagram" /></div>`;
+            } else if (lang === 'mermaid') {
+                return `<div class="mermaid" data-source="${escapeHtml(code)}">${escapeHtml(code)}</div>`;
+            }
+
+            return defaultFence(tokens, idx, options, env, self);
+        };
+    }
+
+    // 1. Initial compilation to HTML
+    let html = mdParser.render(markdownText);
+
+    // 2. Parse and assign heading anchors / Outline indices
+    let headings = [];
+    let idCounts = {};
+    html = html.replace(/<h([1-3])\b([^>]*)>([\s\S]*?)<\/h\1>/g, (match, level, attrs, text) => {
+        const cleanText = text.replace(/<[^>]*>/g, '').trim();
+        let id = cleanText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+        if (!id) id = 'heading';
+        if (idCounts[id]) {
+            idCounts[id]++;
+            id = `${id}-${idCounts[id]}`;
+        } else {
+            idCounts[id] = 1;
+        }
+        headings.push({ level: parseInt(level), text: cleanText, id: id });
+        return `<h${level} id="${id}" ${attrs}>${text}</h${level}>`;
+    });
+
+    // 3. Auto-generate and replace inline ToC placeholder
+    const tocHtml = buildTocHtml(headings);
+    html = html.replace(/\[TOC\]|<!-- toc -->/gi, tocHtml);
+
+    // 4. Parse Callouts (GitHub Note, Important, Warning, Tip, Caution)
+    html = html.replace(/<blockquote>([\s\S]*?)<\/blockquote>/g, (match, inner) => {
+        const calloutMatch = inner.match(/^\s*<p>\s*\[!(NOTE|IMPORTANT|WARNING|TIP|CAUTION)\]([\s\S]*)$/i);
+        if (calloutMatch) {
+            const type = calloutMatch[1].toUpperCase();
+            const rest = calloutMatch[2];
+            return `<div class="callout callout-${type.toLowerCase()}"><div class="callout-title">${type}</div><div class="callout-content"><p>${rest}</div>`;
+        }
+        return match;
+    });
+
+    // 5. Convert Horizontal Rules (---) to Page Breaks
+    html = html.replace(/<hr>/g, '<div class="page-break"></div>');
+
+    return { html, headings };
+}
+
+function buildTocHtml(headings) {
+    if (headings.length === 0) return '';
+    let tocHtml = '<div class="toc-container"><div class="toc-header">Table of Contents</div><ul class="toc-list">';
+    let currentLevel = 1;
+    for (const h of headings) {
+        if (h.level > currentLevel) {
+            tocHtml += '<ul>'.repeat(h.level - currentLevel);
+        } else if (h.level < currentLevel) {
+            tocHtml += '</ul>'.repeat(currentLevel - h.level);
+        }
+        currentLevel = h.level;
+        tocHtml += `<li><a href="#${h.id}" class="toc-link">${escapeHtml(h.text)}</a></li>`;
+    }
+    if (currentLevel > 1) {
+        tocHtml += '</ul>'.repeat(currentLevel - 1);
+    }
+    tocHtml += '</ul></div>';
+    return tocHtml;
+}
+
+function findChromiumBrowser() {
+    const platform = process.platform;
+    
+    if (platform === 'win32') {
+        const paths = [
+            'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+            'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+            'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+        ];
+        for (const p of paths) {
+            if (fs.existsSync(p)) return `"${p}"`;
+        }
+        return 'msedge'; // fallback to environment PATH
+    } else if (platform === 'darwin') { // macOS
+        const paths = [
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+            '/Applications/Chromium.app/Contents/MacOS/Chromium'
+        ];
+        for (const p of paths) {
+            if (fs.existsSync(p)) return `"${p}"`;
+        }
+        return '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"';
+    } else { // Linux
+        const paths = [
+            '/usr/bin/google-chrome',
+            '/usr/bin/chromium',
+            '/usr/bin/chromium-browser',
+            '/usr/bin/chrome',
+            '/snap/bin/chromium'
+        ];
+        for (const p of paths) {
+            if (fs.existsSync(p)) return p;
+        }
+        return 'google-chrome'; // fallback to environment PATH
+    }
+}
+
+module.exports = {
+    activate,
+    deactivate: () => {}
+};
