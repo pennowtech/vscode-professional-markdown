@@ -54,7 +54,13 @@ function activate(context) {
             textFont: 'default',
             textSize: 'default',
             headingFont: 'default',
-            headingSize: 'default'
+            headingSize: 'default',
+            docTitle: '',
+            docAuthor: '',
+            docDate: new Date().toISOString().split('T')[0],
+            docCustomText: '',
+            showHeader: 'none',
+            showFooter: 'none'
         };
 
         function reloadWebviewHtml() {
@@ -137,6 +143,12 @@ function activate(context) {
                 panelState.textSize = message.textSize;
                 panelState.headingFont = message.headingFont;
                 panelState.headingSize = message.headingSize;
+                panelState.docTitle = message.docTitle;
+                panelState.docAuthor = message.docAuthor;
+                panelState.docDate = message.docDate;
+                panelState.docCustomText = message.docCustomText;
+                panelState.showHeader = message.showHeader;
+                panelState.showFooter = message.showFooter;
                 reloadWebviewHtml();
             } else if (message.command === 'revealLine') {
                 const line = message.line;
@@ -217,106 +229,163 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
             <span>Settings & Setup</span>
         </button>
         <div class="panel-content">
-            <h3>Preview Options</h3>
-            <div class="control-row">
-                <label for="themeSelect">Doc Theme</label>
-                <select id="themeSelect">
-                    <option value="modern">Modern</option>
-                    <option value="editorial">Editorial</option>
-                    <option value="minimal">Minimal</option>
-                    <option value="midnight">Midnight</option>
-                    <option value="vue">Vue.js</option>
-                </select>
+            <div class="panel-tabs">
+                <button class="tab-btn active" data-tab="tab-styles">Styles</button>
+                <button class="tab-btn" data-tab="tab-setup">Setup</button>
+                <button class="tab-btn" data-tab="tab-info">Info</button>
             </div>
-            <div class="control-row">
-                <label for="codeThemeSelect">Code Theme</label>
-                <select id="codeThemeSelect">
-                    <option value="github">Github Light</option>
-                    <option value="vs2015">VS Dark</option>
-                    <option value="monokai">Monokai</option>
-                    <option value="dracula">Dracula</option>
-                </select>
+            
+            <!-- Tab 1: Styles -->
+            <div class="tab-content active" id="tab-styles">
+                <div class="control-row">
+                    <label for="themeSelect">Doc Theme</label>
+                    <select id="themeSelect">
+                        <option value="modern">Modern</option>
+                        <option value="editorial">Editorial</option>
+                        <option value="minimal">Minimal</option>
+                        <option value="midnight">Midnight</option>
+                        <option value="vue">Vue.js</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="codeThemeSelect">Code Theme</label>
+                    <select id="codeThemeSelect">
+                        <option value="github">Github Light</option>
+                        <option value="vs2015">VS Dark</option>
+                        <option value="monokai">Monokai</option>
+                        <option value="dracula">Dracula</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="mermaidThemeSelect">Mermaid Theme</label>
+                    <select id="mermaidThemeSelect">
+                        <option value="default">Default</option>
+                        <option value="neutral">Neutral</option>
+                        <option value="forest">Forest</option>
+                        <option value="dark">Dark</option>
+                        <option value="vue">Vue.js</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="textFontSelect">Text Font</label>
+                    <select id="textFontSelect">
+                        <option value="default">Default</option>
+                        <option value="Inter">Inter</option>
+                        <option value="Segoe UI">Segoe UI</option>
+                        <option value="Georgia">Georgia</option>
+                        <option value="Arial">Arial</option>
+                        <option value="monospace">Monospace</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="textSizeSelect">Text Size</label>
+                    <select id="textSizeSelect">
+                        <option value="default">Default</option>
+                        <option value="13px">13px</option>
+                        <option value="14px">14px</option>
+                        <option value="15px">15px</option>
+                        <option value="16px">16px</option>
+                        <option value="17px">17px</option>
+                        <option value="18px">18px</option>
+                        <option value="20px">20px</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="headingFontSelect">Heading Font</label>
+                    <select id="headingFontSelect">
+                        <option value="default">Default</option>
+                        <option value="Inter">Inter</option>
+                        <option value="Segoe UI">Segoe UI</option>
+                        <option value="Georgia">Georgia</option>
+                        <option value="Arial">Arial</option>
+                        <option value="monospace">Monospace</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="headingSizeSelect">Heading Size</label>
+                    <select id="headingSizeSelect">
+                        <option value="default">Default</option>
+                        <option value="0.85">Compact</option>
+                        <option value="1">Normal</option>
+                        <option value="1.15">Large</option>
+                        <option value="1.3">Huge</option>
+                    </select>
+                </div>
             </div>
-            <div class="control-row">
-                <label for="mermaidThemeSelect">Mermaid Theme</label>
-                <select id="mermaidThemeSelect">
-                    <option value="default">Default</option>
-                    <option value="neutral">Neutral</option>
-                    <option value="forest">Forest</option>
-                    <option value="dark">Dark</option>
-                    <option value="vue">Vue.js</option>
-                </select>
+            
+            <!-- Tab 2: Setup -->
+            <div class="tab-content" id="tab-setup">
+                <div class="control-row">
+                    <label for="pageSizeSelect">Paper</label>
+                    <select id="pageSizeSelect">
+                        <option value="A4">A4</option>
+                        <option value="Letter">Letter</option>
+                        <option value="Legal">Legal</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="marginSelect">Margins</label>
+                    <select id="marginSelect">
+                        <option value="compact">Compact</option>
+                        <option value="normal">Normal</option>
+                        <option value="generous">Generous</option>
+                    </select>
+                </div>
+                <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 8px;">Toggle Outlines</button>
+                <button id="exportBtn" style="margin-top: 8px;">Export PDF</button>
             </div>
-            <div class="control-row">
-                <label for="pageSizeSelect">Paper</label>
-                <select id="pageSizeSelect">
-                    <option value="A4">A4</option>
-                    <option value="Letter">Letter</option>
-                    <option value="Legal">Legal</option>
-                </select>
+
+            <!-- Tab 3: Info -->
+            <div class="tab-content" id="tab-info">
+                <div class="control-row-col">
+                    <label for="metaTitleInput">Doc Title</label>
+                    <input type="text" id="metaTitleInput" placeholder="Document Title" />
+                </div>
+                <div class="control-row-col">
+                    <label for="metaAuthorInput">Author</label>
+                    <input type="text" id="metaAuthorInput" placeholder="Author Name" />
+                </div>
+                <div class="control-row-col">
+                    <label for="metaDateInput">Date</label>
+                    <input type="text" id="metaDateInput" placeholder="YYYY-MM-DD" />
+                </div>
+                <div class="control-row-col">
+                    <label for="metaCustomInput">Custom Text</label>
+                    <input type="text" id="metaCustomInput" placeholder="Confidential, Draft, etc." />
+                </div>
+                <div class="control-row">
+                    <label for="showHeaderSelect">Show Header</label>
+                    <select id="showHeaderSelect">
+                        <option value="none">None</option>
+                        <option value="show">Show</option>
+                    </select>
+                </div>
+                <div class="control-row">
+                    <label for="showFooterSelect">Show Footer</label>
+                    <select id="showFooterSelect">
+                        <option value="none">None</option>
+                        <option value="show">Show</option>
+                    </select>
+                </div>
             </div>
-            <div class="control-row">
-                <label for="marginSelect">Margins</label>
-                <select id="marginSelect">
-                    <option value="compact">Compact</option>
-                    <option value="normal">Normal</option>
-                    <option value="generous">Generous</option>
-                </select>
-            </div>
-            <div class="control-row">
-                <label for="textFontSelect">Text Font</label>
-                <select id="textFontSelect">
-                    <option value="default">Default</option>
-                    <option value="Inter">Inter</option>
-                    <option value="Segoe UI">Segoe UI</option>
-                    <option value="Georgia">Georgia</option>
-                    <option value="Arial">Arial</option>
-                    <option value="monospace">Monospace</option>
-                </select>
-            </div>
-            <div class="control-row">
-                <label for="textSizeSelect">Text Size</label>
-                <select id="textSizeSelect">
-                    <option value="default">Default</option>
-                    <option value="13px">13px</option>
-                    <option value="14px">14px</option>
-                    <option value="15px">15px</option>
-                    <option value="16px">16px</option>
-                    <option value="17px">17px</option>
-                    <option value="18px">18px</option>
-                    <option value="20px">20px</option>
-                </select>
-            </div>
-            <div class="control-row">
-                <label for="headingFontSelect">Heading Font</label>
-                <select id="headingFontSelect">
-                    <option value="default">Default</option>
-                    <option value="Inter">Inter</option>
-                    <option value="Segoe UI">Segoe UI</option>
-                    <option value="Georgia">Georgia</option>
-                    <option value="Arial">Arial</option>
-                    <option value="monospace">Monospace</option>
-                </select>
-            </div>
-            <div class="control-row">
-                <label for="headingSizeSelect">Heading Size</label>
-                <select id="headingSizeSelect">
-                    <option value="default">Default</option>
-                    <option value="0.85">Compact</option>
-                    <option value="1">Normal</option>
-                    <option value="1.15">Large</option>
-                    <option value="1.3">Huge</option>
-                </select>
-            </div>
-            <button id="toggleSidebarBtn" class="secondary-btn">Toggle Outlines</button>
-            <button id="exportBtn">Export PDF</button>
         </div>
     </div>
     
     <!-- Render Container -->
     <main class="document-pages">
         <section class="page page-portrait" id="preview-page">
+            <header class="doc-header" id="docHeader">
+                <span class="doc-header-left" id="headerLeft"></span>
+                <span class="doc-header-right" id="headerRight"></span>
+            </header>
+            
             <div id="content"></div>
+            
+            <footer class="doc-footer" id="docFooter">
+                <span class="doc-footer-left" id="footerLeft"></span>
+                <span class="doc-footer-center" id="footerCenter"></span>
+                <span class="doc-footer-right" id="footerRight"></span>
+            </footer>
         </section>
     </main>
     <script>
@@ -357,6 +426,37 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
         const headingFontSelect = document.getElementById('headingFontSelect');
         const headingSizeSelect = document.getElementById('headingSizeSelect');
 
+        // Document Metadata Inputs
+        const metaTitleInput = document.getElementById('metaTitleInput');
+        const metaAuthorInput = document.getElementById('metaAuthorInput');
+        const metaDateInput = document.getElementById('metaDateInput');
+        const metaCustomInput = document.getElementById('metaCustomInput');
+        const showHeaderSelect = document.getElementById('showHeaderSelect');
+        const showFooterSelect = document.getElementById('showFooterSelect');
+
+        // Tab Switching Logic
+        const tabButtons = document.querySelectorAll('.tab-btn');
+        const tabContents = document.querySelectorAll('.tab-content');
+
+        tabButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const targetTab = btn.getAttribute('data-tab');
+                
+                // Set active tab button
+                tabButtons.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+
+                // Set active tab content
+                tabContents.forEach(content => {
+                    if (content.id === targetTab) {
+                        content.classList.add('active');
+                    } else {
+                        content.classList.remove('active');
+                    }
+                });
+            });
+        });
+
         // Apply settings from INITIAL_STATE on load
         if (window.INITIAL_STATE) {
             themeSelect.value = window.INITIAL_STATE.theme || 'modern';
@@ -368,6 +468,13 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
             textSizeSelect.value = window.INITIAL_STATE.textSize || 'default';
             headingFontSelect.value = window.INITIAL_STATE.headingFont || 'default';
             headingSizeSelect.value = window.INITIAL_STATE.headingSize || 'default';
+
+            metaTitleInput.value = window.INITIAL_STATE.docTitle || '';
+            metaAuthorInput.value = window.INITIAL_STATE.docAuthor || '';
+            metaDateInput.value = window.INITIAL_STATE.docDate || '';
+            metaCustomInput.value = window.INITIAL_STATE.docCustomText || '';
+            showHeaderSelect.value = window.INITIAL_STATE.showHeader || 'none';
+            showFooterSelect.value = window.INITIAL_STATE.showFooter || 'none';
         }
 
         let lastTheme = themeSelect.value;
@@ -408,6 +515,27 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
             } else {
                 document.body.style.setProperty('--heading-scale-override', headingSize);
             }
+
+            // Document Metadata headers/footers updating
+            const showHeader = showHeaderSelect.value === 'show';
+            const showFooter = showFooterSelect.value === 'show';
+
+            if (showHeader) {
+                document.body.classList.add('show-header');
+                document.getElementById('headerLeft').innerText = metaTitleInput.value;
+                document.getElementById('headerRight').innerText = metaDateInput.value;
+            } else {
+                document.body.classList.remove('show-header');
+            }
+
+            if (showFooter) {
+                document.body.classList.add('show-footer');
+                document.getElementById('footerLeft').innerText = metaAuthorInput.value;
+                document.getElementById('footerCenter').innerText = metaCustomInput.value;
+                document.getElementById('footerRight').innerText = "Page 1"; 
+            } else {
+                document.body.classList.remove('show-footer');
+            }
         }
 
         // Run local styling mapping on load
@@ -446,9 +574,21 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 textFont: textFontSelect.value,
                 textSize: textSizeSelect.value,
                 headingFont: headingFontSelect.value,
-                headingSize: headingSizeSelect.value
+                headingSize: headingSizeSelect.value,
+                docTitle: metaTitleInput.value,
+                docAuthor: metaAuthorInput.value,
+                docDate: metaDateInput.value,
+                docCustomText: metaCustomInput.value,
+                showHeader: showHeaderSelect.value,
+                showFooter: showFooterSelect.value
             });
         }
+
+        // Text inputs use blur/change listeners to avoid triggering reload on every keystroke
+        metaTitleInput.addEventListener('change', handleSettingChange);
+        metaAuthorInput.addEventListener('change', handleSettingChange);
+        metaDateInput.addEventListener('change', handleSettingChange);
+        metaCustomInput.addEventListener('change', handleSettingChange);
 
         themeSelect.addEventListener('change', handleSettingChange);
         codeThemeSelect.addEventListener('change', handleSettingChange);
@@ -459,6 +599,8 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
         textSizeSelect.addEventListener('change', handleSettingChange);
         headingFontSelect.addEventListener('change', handleSettingChange);
         headingSizeSelect.addEventListener('change', handleSettingChange);
+        showHeaderSelect.addEventListener('change', handleSettingChange);
+        showFooterSelect.addEventListener('change', handleSettingChange);
 
         // Receive content from Extension Host
         window.addEventListener('message', event => {
