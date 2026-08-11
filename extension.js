@@ -541,11 +541,6 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
         // Run local styling mapping on load
         updateClasses();
 
-        // Restore scroll position on load
-        const prevState = vscode.getState();
-        if (prevState && typeof prevState.scrollTop === 'number') {
-            window.scrollTo(0, prevState.scrollTop);
-        }
 
         function handleSettingChange() {
             // Auto-align mermaid theme with midnight/vue if document theme dropdown changes
@@ -611,54 +606,70 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 // Build Sidebar outline ToC
                 buildSidebarOutlines(message.headings);
 
-                // Initialize Mermaid
+                 // Initialize Mermaid
                 if (window.mermaid) {
                     const mermaidTheme = document.getElementById('mermaidThemeSelect').value;
-                    const hasAnyInline = Array.from(document.querySelectorAll('.mermaid')).some(el => {
-                        const src = el.getAttribute('data-source') || el.innerText;
-                        return /%%\s*\{\s*init\s*:/i.test(src);
+
+                    // Prep each diagram node text before initialization
+                    document.querySelectorAll('.mermaid').forEach(el => {
+                        let src = el.getAttribute('data-source') || el.innerText;
+                        
+                        if (!el.getAttribute('data-source')) {
+                            el.setAttribute('data-source', src);
+                        } else {
+                            src = el.getAttribute('data-source');
+                        }
+
+                        const hasInlineConfig = /%%\s*\{\s*init\s*:/i.test(src);
+
+                        if (!hasInlineConfig && mermaidTheme === 'vue') {
+                            const vueInit = `%%{init: {
+                                "theme": "base",
+                                "themeVariables": {
+                                    "background": "transparent",
+                                    "primaryColor": "#42b883",
+                                    "primaryTextColor": "#ffffff",
+                                    "primaryBorderColor": "#35495e",
+                                    "lineColor": "#42b883",
+                                    "secondaryColor": "#35495e",
+                                    "tertiaryColor": "#f6f8fa",
+                                    "mainBkg": "#f6f8fa",
+                                    "actorBkg": "#42b883",
+                                    "actorTextColor": "#ffffff",
+                                    "actorBorderColor": "#35495e",
+                                    "actorLineColor": "#42b883",
+                                    "signalColor": "#35495e",
+                                    "signalLineColor": "#42b883",
+                                    "signalTextColor": "#35495e",
+                                    "labelBoxBkgColor": "#f6f8fa",
+                                    "labelBoxBorderColor": "#42b883",
+                                    "labelTextColor": "#35495e",
+                                    "loopLimitColor": "#42b883",
+                                    "textColor": "#35495e"
+                                }
+                            }}%%\n`;
+                            el.innerText = vueInit + src;
+                        } else {
+                            el.innerText = src;
+                        }
                     });
 
                     let initConfig = {
                         startOnLoad: false,
-                        theme: mermaidTheme,
+                        theme: mermaidTheme === 'vue' ? 'default' : mermaidTheme,
                         themeVariables: {
                             background: 'transparent'
                         }
                     };
 
-                    if (!hasAnyInline && mermaidTheme === 'vue') {
-                        initConfig.theme = 'base';
-                        initConfig.themeVariables = {
-                            background: 'transparent',
-                            primaryColor: '#42b883',
-                            primaryTextColor: '#ffffff',
-                            primaryBorderColor: '#35495e',
-                            lineColor: '#42b883',
-                            secondaryColor: '#35495e',
-                            tertiaryColor: '#f6f8fa',
-                            mainBkg: '#f6f8fa',
-                            actorBkg: '#42b883',
-                            actorTextColor: '#ffffff',
-                            actorBorderColor: '#35495e',
-                            actorLineColor: '#42b883',
-                            signalColor: '#35495e',
-                            signalLineColor: '#42b883',
-                            signalTextColor: '#35495e',
-                            labelBoxBkgColor: '#f6f8fa',
-                            labelBoxBorderColor: '#42b883',
-                            labelTextColor: '#35495e',
-                            loopLimitColor: '#42b883',
-                            textColor: '#35495e'
-                        };
-                    } else if (hasAnyInline) {
-                        // Reset global config variables to avoid polluting diagrams with inline configs
-                        initConfig.theme = 'default';
-                        initConfig.themeVariables = {};
-                    }
-
                     window.mermaid.initialize(initConfig);
                     window.mermaid.init(undefined, document.querySelectorAll('.mermaid'));
+                }
+
+                // Restore scroll position after content loading is complete and heights are established
+                const prevState = vscode.getState();
+                if (prevState && typeof prevState.scrollTop === 'number') {
+                    window.scrollTo(0, prevState.scrollTop);
                 }
             } else if (message.command === 'scrollToLine') {
                 const line = message.line;
