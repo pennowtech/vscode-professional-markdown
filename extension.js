@@ -625,7 +625,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                         const hasInlineConfig = /%%\s*\{\s*init\s*:/i.test(src);
 
                         if (!hasInlineConfig && mermaidTheme === 'vue') {
-                            const vueInit = `%%{init: {
+                            const vueInit = \`%%{init: {
                                 "theme": "base",
                                 "themeVariables": {
                                     "background": "transparent",
@@ -649,7 +649,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                                     "loopLimitColor": "#42b883",
                                     "textColor": "#35495e"
                                 }
-                            }}%%\n`;
+                            }}%%\\n\`;
                             el.innerText = vueInit + src;
                         } else {
                             el.innerText = src;
