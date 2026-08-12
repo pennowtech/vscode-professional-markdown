@@ -234,7 +234,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
         <div class="panel-content">
             <div class="panel-tabs">
                 <button class="tab-btn active" data-tab="tab-styles">Styles</button>
-                <button class="tab-btn" data-tab="tab-setup">Setup</button>
+                <button class="tab-btn" data-tab="tab-setup">Export</button>
                 <button class="tab-btn" data-tab="tab-info">Info</button>
             </div>
             
@@ -334,7 +334,6 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                         <option value="generous">Generous</option>
                     </select>
                 </div>
-                <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 8px;">Toggle Outlines</button>
                 <button id="exportBtn" style="margin-top: 8px;">Export PDF</button>
             </div>
 
@@ -371,7 +370,8 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                     </select>
                 </div>
             </div>
-            <div class="panel-version">v${state.version || '1.1.5'}</div>
+            <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 10px; width: 100%;">Toggle Outlines</button>
+            <div class="panel-version">v${state.version || '1.1.9'}</div>
         </div>
     </div>
     
