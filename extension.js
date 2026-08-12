@@ -341,19 +341,19 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
             <div class="tab-content" id="tab-info">
                 <div class="control-row-col">
                     <label for="metaTitleInput">Doc Title</label>
-                    <input type="text" id="metaTitleInput" placeholder="Document Title" />
+                    <input type="text" id="metaTitleInput" placeholder="Title (Header Left)" />
                 </div>
                 <div class="control-row-col">
                     <label for="metaAuthorInput">Author</label>
-                    <input type="text" id="metaAuthorInput" placeholder="Author Name" />
+                    <input type="text" id="metaAuthorInput" placeholder="Author Name (Footer Left)" />
                 </div>
                 <div class="control-row-col">
                     <label for="metaDateInput">Date</label>
-                    <input type="text" id="metaDateInput" placeholder="YYYY-MM-DD" />
+                    <input type="text" id="metaDateInput" placeholder="Date (Header Right)" />
                 </div>
                 <div class="control-row-col">
                     <label for="metaCustomInput">Custom Text</label>
-                    <input type="text" id="metaCustomInput" placeholder="Confidential, Draft, etc." />
+                    <input type="text" id="metaCustomInput" placeholder="Confidential, Draft etc. (Footer Center)" />
                 </div>
                 <div class="control-row">
                     <label for="showHeaderSelect">Show Header</label>
@@ -371,7 +371,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 </div>
             </div>
             <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 10px; width: 100%;">Toggle Outlines</button>
-            <div class="panel-version">v${state.version || '1.1.9'}</div>
+            <div class="panel-version">v${state.version || '1.2.0'}</div>
         </div>
     </div>
     
@@ -818,7 +818,7 @@ function exportPdf(extensionPath, markdownFilePath, htmlContent, theme, pageSize
         const browserPath = findChromiumBrowser();
 
         // Print to PDF CLI arguments (strips filenames, URLs and headers/footers)
-        const cmd = `${browserPath} --headless --disable-gpu --no-header-footer --print-to-pdf="${pdfFilePath}" "${tempHtmlFile}"`;
+        const cmd = `${browserPath} --headless --disable-gpu --print-to-pdf-no-header --print-to-pdf="${pdfFilePath}" "${tempHtmlFile}"`;
 
         return new Promise((resolve) => {
             exec(cmd, (err, stdout, stderr) => {
@@ -929,7 +929,7 @@ function getHtmlAndHeadings(markdownText) {
     });
 
     // 5. Convert Horizontal Rules (---) to Page Breaks
-    html = html.replace(/<hr>/g, '<div class="page-break"></div>');
+    html = html.replace(/<hr\b[^>]*>/gi, '<div class="page-break"></div>');
 
     return { html, headings };
 }
