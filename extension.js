@@ -618,21 +618,12 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
 
                     // Prep each diagram node text before initialization
                     document.querySelectorAll('.mermaid').forEach(el => {
-                        let src = el.getAttribute('data-source') || el.innerText;
-                        
-                        if (!el.getAttribute('data-source')) {
-                            el.setAttribute('data-source', src);
-                        } else {
-                            src = el.getAttribute('data-source');
-                        }
-
+                        const src = el.textContent;
                         const hasInlineConfig = /%%\s*\{\s*init\s*:/i.test(src);
 
                         if (!hasInlineConfig && mermaidTheme === 'vue') {
                             const vueInit = '%%{init: {"theme": "base", "themeVariables": {"background": "transparent", "primaryColor": "#42b883", "primaryTextColor": "#ffffff", "primaryBorderColor": "#35495e", "lineColor": "#42b883", "secondaryColor": "#35495e", "tertiaryColor": "#f6f8fa", "mainBkg": "#f6f8fa", "actorBkg": "#42b883", "actorTextColor": "#ffffff", "actorBorderColor": "#35495e", "actorLineColor": "#42b883", "signalColor": "#35495e", "signalLineColor": "#42b883", "signalTextColor": "#35495e", "labelBoxBkgColor": "#f6f8fa", "labelBoxBorderColor": "#42b883", "labelTextColor": "#35495e", "loopLimitColor": "#42b883", "textColor": "#35495e"}}}%%\\n';
-                            el.innerText = vueInit + src;
-                        } else {
-                            el.innerText = src;
+                            el.textContent = vueInit + src;
                         }
                     });
 
