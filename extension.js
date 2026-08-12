@@ -60,7 +60,8 @@ function activate(context) {
             docDate: new Date().toISOString().split('T')[0],
             docCustomText: '',
             showHeader: 'none',
-            showFooter: 'none'
+            showFooter: 'none',
+            version: context.extension.packageJSON.version
         };
 
         function reloadWebviewHtml() {
@@ -368,6 +369,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                     </select>
                 </div>
             </div>
+            <div class="panel-version">v\${state.version || '1.1.3'}</div>
         </div>
     </div>
     

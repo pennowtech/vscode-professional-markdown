@@ -964,3 +964,14 @@ body.show-footer .doc-footer {
     padding-bottom: calc(var(--printMargin, 20mm) + 40px) !important;
   }
 }
+
+.panel-version {
+  font-size: 10px;
+  opacity: 0.55;
+  margin-top: 12px;
+  text-align: center;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 6px;
+}
