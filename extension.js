@@ -61,7 +61,8 @@ function activate(context) {
             docCustomText: '',
             showHeader: 'none',
             showFooter: 'none',
-            version: context.extension.packageJSON.version
+            version: context.extension.packageJSON.version,
+            scrollTop: 0
         };
 
         function reloadWebviewHtml() {
@@ -150,6 +151,7 @@ function activate(context) {
                 panelState.docCustomText = message.docCustomText;
                 panelState.showHeader = message.showHeader;
                 panelState.showFooter = message.showFooter;
+                panelState.scrollTop = message.scrollTop || 0;
                 reloadWebviewHtml();
             } else if (message.command === 'revealLine') {
                 const line = message.line;
@@ -369,7 +371,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                     </select>
                 </div>
             </div>
-            <div class="panel-version">v\${state.version || '1.1.3'}</div>
+            <div class="panel-version">v${state.version || '1.1.5'}</div>
         </div>
     </div>
     
@@ -391,6 +393,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
         </section>
     </main>
     <script>
+        window.INITIAL_SCROLL_TOP = ${state.scrollTop || 0};
         const vscode = acquireVsCodeApi();
 
         // Signal host that webview is ready to receive content
@@ -577,7 +580,8 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 docDate: metaDateInput.value,
                 docCustomText: metaCustomInput.value,
                 showHeader: showHeaderSelect.value,
-                showFooter: showFooterSelect.value
+                showFooter: showFooterSelect.value,
+                scrollTop: window.scrollY
             });
         }
 
@@ -625,31 +629,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                         const hasInlineConfig = /%%\s*\{\s*init\s*:/i.test(src);
 
                         if (!hasInlineConfig && mermaidTheme === 'vue') {
-                            const vueInit = \`%%{init: {
-                                "theme": "base",
-                                "themeVariables": {
-                                    "background": "transparent",
-                                    "primaryColor": "#42b883",
-                                    "primaryTextColor": "#ffffff",
-                                    "primaryBorderColor": "#35495e",
-                                    "lineColor": "#42b883",
-                                    "secondaryColor": "#35495e",
-                                    "tertiaryColor": "#f6f8fa",
-                                    "mainBkg": "#f6f8fa",
-                                    "actorBkg": "#42b883",
-                                    "actorTextColor": "#ffffff",
-                                    "actorBorderColor": "#35495e",
-                                    "actorLineColor": "#42b883",
-                                    "signalColor": "#35495e",
-                                    "signalLineColor": "#42b883",
-                                    "signalTextColor": "#35495e",
-                                    "labelBoxBkgColor": "#f6f8fa",
-                                    "labelBoxBorderColor": "#42b883",
-                                    "labelTextColor": "#35495e",
-                                    "loopLimitColor": "#42b883",
-                                    "textColor": "#35495e"
-                                }
-                            }}%%\\n\`;
+                            const vueInit = '%%{init: {"theme": "base", "themeVariables": {"background": "transparent", "primaryColor": "#42b883", "primaryTextColor": "#ffffff", "primaryBorderColor": "#35495e", "lineColor": "#42b883", "secondaryColor": "#35495e", "tertiaryColor": "#f6f8fa", "mainBkg": "#f6f8fa", "actorBkg": "#42b883", "actorTextColor": "#ffffff", "actorBorderColor": "#35495e", "actorLineColor": "#42b883", "signalColor": "#35495e", "signalLineColor": "#42b883", "signalTextColor": "#35495e", "labelBoxBkgColor": "#f6f8fa", "labelBoxBorderColor": "#42b883", "labelTextColor": "#35495e", "loopLimitColor": "#42b883", "textColor": "#35495e"}}}%%\\n';
                             el.innerText = vueInit + src;
                         } else {
                             el.innerText = src;
@@ -669,9 +649,9 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 }
 
                 // Restore scroll position after content loading is complete and heights are established
-                const prevState = vscode.getState();
-                if (prevState && typeof prevState.scrollTop === 'number') {
-                    window.scrollTo(0, prevState.scrollTop);
+                if (window.INITIAL_SCROLL_TOP) {
+                    window.scrollTo(0, window.INITIAL_SCROLL_TOP);
+                    window.INITIAL_SCROLL_TOP = 0;
                 }
             } else if (message.command === 'scrollToLine') {
                 const line = message.line;
