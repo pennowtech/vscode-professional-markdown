@@ -641,8 +641,11 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
 
                 // Restore scroll position after content loading is complete and heights are established
                 if (window.INITIAL_SCROLL_TOP) {
-                    window.scrollTo(0, window.INITIAL_SCROLL_TOP);
-                    window.INITIAL_SCROLL_TOP = 0;
+                    // Wait a small timeout to let Mermaid render SVGs and establish correct document heights
+                    setTimeout(() => {
+                        window.scrollTo(0, window.INITIAL_SCROLL_TOP);
+                        window.INITIAL_SCROLL_TOP = 0;
+                    }, 200);
                 }
             } else if (message.command === 'scrollToLine') {
                 const line = message.line;
