@@ -371,7 +371,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 </div>
             </div>
             <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 10px; width: 100%;">Toggle Outlines</button>
-            <div class="panel-version">v${state.version || '1.2.0'}</div>
+            <div class="panel-version">v${state.version || '1.2.1'}</div>
         </div>
     </div>
     
@@ -818,7 +818,7 @@ function exportPdf(extensionPath, markdownFilePath, htmlContent, theme, pageSize
         const browserPath = findChromiumBrowser();
 
         // Print to PDF CLI arguments (strips filenames, URLs and headers/footers)
-        const cmd = `${browserPath} --headless --disable-gpu --print-to-pdf-no-header --print-to-pdf="${pdfFilePath}" "${tempHtmlFile}"`;
+        const cmd = `${browserPath} --headless --disable-gpu --no-pdf-header-footer --print-to-pdf-no-header --print-to-pdf="${pdfFilePath}" "${tempHtmlFile}"`;
 
         return new Promise((resolve) => {
             exec(cmd, (err, stdout, stderr) => {
