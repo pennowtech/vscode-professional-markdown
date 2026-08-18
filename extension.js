@@ -371,7 +371,7 @@ function getWebviewContent(state, stylesUri, markdownItUri, highlightUri, mermai
                 </div>
             </div>
             <button id="toggleSidebarBtn" class="secondary-btn" style="margin-top: 10px; width: 100%;">Toggle Outlines</button>
-            <div class="panel-version">v${state.version || '1.2.1'}</div>
+            <div class="panel-version">v${state.version || '1.2.2'}</div>
         </div>
     </div>
     

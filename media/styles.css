@@ -821,31 +821,10 @@ img {
     padding: 0 !important;
   }
   
+  .page-break::before,
   .page-break::after {
     display: none !important;
   }
-}
-
-/* Page Breaks on screen */
-.page-break {
-  border-top: 1px dashed rgba(255, 255, 255, 0.15);
-  height: 1px;
-  margin: 40px 0;
-  position: relative;
-  text-align: center;
-}
-.page-break::after {
-  content: "PAGE BREAK";
-  position: absolute;
-  top: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--bg);
-  padding: 0 12px;
-  font-size: 9px;
-  color: var(--muted);
-  letter-spacing: 2px;
-  font-weight: 600;
 }
 
 /* --- Tabbed Settings Panel Layout --- */
